@@ -1,0 +1,17 @@
+{
+  "description": "One price bar as stored in data/lake/raw. TypeScript writes these files; Python reads them. Both test suites check their code against this list, so change it here first.",
+  "path": "raw/{source}/{interval}/{symbol_dir}/{year}.parquet",
+  "key": ["source", "symbol", "interval", "ts"],
+  "columns": [
+    { "name": "source", "type": "VARCHAR", "meaning": "Where the bar came from, e.g. alpaca-sip, alpaca-iex, coinbase" },
+    { "name": "symbol", "type": "VARCHAR", "meaning": "Ticker as the source spells it, e.g. AAPL or BTC/USD" },
+    { "name": "interval", "type": "VARCHAR", "meaning": "Bar length: 1m, 5m, 15m, 1h or 1d" },
+    { "name": "ts", "type": "TIMESTAMP", "meaning": "When the bar opened, in UTC" },
+    { "name": "open", "type": "DOUBLE", "meaning": "First trade price in the bar" },
+    { "name": "high", "type": "DOUBLE", "meaning": "Highest trade price in the bar" },
+    { "name": "low", "type": "DOUBLE", "meaning": "Lowest trade price in the bar" },
+    { "name": "close", "type": "DOUBLE", "meaning": "Last trade price in the bar" },
+    { "name": "volume", "type": "DOUBLE", "meaning": "Amount traded; a DOUBLE because crypto trades fractions of a coin" },
+    { "name": "ingested_at", "type": "TIMESTAMP", "meaning": "When we wrote the row, in UTC; the newest copy of a key wins" }
+  ]
+}

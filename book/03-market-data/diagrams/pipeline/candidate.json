@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Chapter 3: from market data APIs to a feature table",
+    "locale": "en",
+    "output": "book/03-market-data/diagrams/pipeline/pipeline.html",
+    "quality_profile": "showcase"
+  },
+  "stages": [
+    { "label": "Data sources" },
+    { "label": "services/ (TypeScript)" },
+    { "label": "Raw zone" },
+    { "label": "research/ (Python)" },
+    { "label": "Feature zone" }
+  ],
+  "nodes": [
+    { "id": "alpacaRest", "type": "external", "label": "Alpaca REST", "sublabel": "past stock bars", "stage": 0, "tag": "pull",
+      "detail": "GET /v2/stocks/{symbol}/bars, up to 10,000 bars per page, split-adjusted. The SIP feed is free once data is 15 minutes old." },
+    { "id": "coinbase", "type": "external", "label": "Coinbase", "sublabel": "crypto via ccxt", "stage": 0, "tag": "pull",
+      "detail": "ccxt fetchOHLCV, a few hundred candles per call, paged forward by time. ccxt waits between calls to respect the rate limit." },
+    { "id": "alpacaWs", "type": "external", "label": "Alpaca WebSocket", "sublabel": "live minute bars", "stage": 0, "tag": "push",
+      "detail": "wss://stream.data.alpaca.markets/v2/iex (or /v2/test for the practice symbol FAKEPACA). The server pushes a bar after each minute closes." },
+    { "id": "fetchBars", "type": "backend", "label": "fetch-bars", "sublabel": "retry + circuit breaker", "stage": 1,
+      "detail": "Pages through the API. Retries timeouts, 429 and 5xx with growing pauses; a circuit breaker stops calling after 5 failed calls in a row. Continues from the last stored bar when --start is left out." },
+    { "id": "streamBars", "type": "backend", "label": "stream-bars", "sublabel": "reconnects, saves each minute", "stage": 1,
+      "detail": "Holds one WebSocket open. Reconnects after a drop with pauses of 1, 2, 4... seconds up to 60. Stops for good on bad keys (402). Buffers bars and writes them to the lake once a minute." },
+    { "id": "barChecks", "type": "security", "label": "Bar checks", "sublabel": "refuse impossible bars", "stage": 1, "tag": "gate",
+      "detail": "problemWith(): every value finite, prices above zero, volume not negative, high is the highest price and low the lowest. isClosed(): a bar whose time window hasn't ended is skipped until it has." },
+    { "id": "rawZone", "type": "database", "label": "Raw zone", "sublabel": "Parquet, one file per year", "stage": 2, "tag": "contract",
+      "detail": "data/lake/raw/{source}/{interval}/{symbol}/{year}.parquet. Columns are fixed by contracts/raw-bars.json. Each write rebuilds the file with one row per timestamp (newest wins) and renames it into place." },
+    { "id": "lakeReader", "type": "backend", "label": "lake_reader", "sublabel": "DuckDB query", "stage": 3,
+      "detail": "SELECT ts, open, high, low, close, volume FROM read_parquet(...) WHERE symbol = ? ORDER BY ts. Marks the time zone as UTC." },
+    { "id": "quality", "type": "backend", "label": "quality", "sublabel": "outliers, stale, missing", "stage": 3,
+      "detail": "Flags, never deletes: is_outlier (robust z-score of the return against the previous 50 bars), is_stale (zero volume). missing_bars() uses the NYSE calendar for stocks and a full clock for crypto." },
+    { "id": "features", "type": "backend", "label": "features", "sublabel": "no look-ahead", "stage": 3,
+      "detail": "Returns, volatility, distance from the 50-bar average, RSI, volume ratio, bar shape. Row t uses bars up to t only. Targets (the next return) are built separately and named target_." },
+    { "id": "featureZone", "type": "database", "label": "Feature zone", "sublabel": "one Parquet per symbol", "stage": 4, "tag": "for chapter 4+",
+      "detail": "data/lake/features/{source}/{interval}/{symbol}.parquet: bars, quality flags, features and targets, one row per bar." }
+  ],
+  "flows": [
+    { "id": "restPages", "from": "alpacaRest", "to": "fetchBars", "label": "JSON pages", "variant": "emphasis" },
+    { "id": "candles", "from": "coinbase", "to": "fetchBars", "label": "candle rows" },
+    { "id": "pushedBars", "from": "alpacaWs", "to": "streamBars", "label": "bar messages", "variant": "dashed" },
+    { "id": "fetchedBars", "from": "fetchBars", "to": "barChecks", "label": "fetched bars", "variant": "emphasis" },
+    { "id": "liveBars", "from": "streamBars", "to": "barChecks", "label": "live bars", "variant": "dashed" },
+    { "id": "goodBars", "from": "barChecks", "to": "rawZone", "label": "valid, closed bars", "variant": "emphasis",
+      "detail": "Impossible bars are logged and dropped here; they never reach the lake." },
+    { "id": "lastTs", "from": "rawZone", "to": "fetchBars", "label": "last stored time",
+      "detail": "Lake.lastTimestamp() lets a refresh start one interval after the newest stored bar." },
+    { "id": "select", "from": "rawZone", "to": "lakeReader", "label": "SQL by symbol", "variant": "emphasis" },
+    { "id": "frame", "from": "lakeReader", "to": "quality", "label": "bars (UTC)", "variant": "emphasis" },
+    { "id": "flagged", "from": "quality", "to": "features", "label": "flagged bars", "variant": "emphasis" },
+    { "id": "table", "from": "features", "to": "featureZone", "label": "feature table", "variant": "emphasis" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Two languages, one contract", "items": [
+      "TypeScript talks to the outside world and writes raw files",
+      "Python only reads them; it never calls an API",
+      "contracts/raw-bars.json fixes the columns, and both test suites check it"
+    ] },
+    { "dot": "rose", "title": "Refused or flagged?", "items": [
+      "Impossible bars (high below low, a NaN price) are refused before storage",
+      "Unfinished bars wait until their minute or day has closed",
+      "Possible but odd bars are kept and flagged, for a person to look at"
+    ] },
+    { "dot": "emerald", "title": "Safe to run twice", "items": [
+      "Writes keep one row per timestamp; the newest copy wins",
+      "A finished file is renamed into place, so readers never see half of one"
+    ] }
+  ]
+}

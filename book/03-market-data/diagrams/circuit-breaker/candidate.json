@@ -1,0 +1,39 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Circuit breaker states (services/src/shared/circuit-breaker.ts)",
+    "locale": "en",
+    "output": "book/03-market-data/diagrams/circuit-breaker/circuit-breaker.html",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["closed", "open", "halfOpen"],
+  "states": [
+    { "id": "closed", "type": "start", "label": "Closed", "sublabel": "calls go through", "tag": "normal", "step": "01",
+      "detail": "Every call reaches the service. Each failed call adds one to a counter; any healthy answer resets it to zero." },
+    { "id": "open", "type": "waiting", "label": "Open", "sublabel": "calls refused at once", "tag": "cooling down", "step": "02",
+      "detail": "Calls throw CircuitOpenError immediately, without touching the network, until the cooldown (30 seconds by default) has passed." },
+    { "id": "halfOpen", "type": "decision", "label": "Half-open", "sublabel": "one test call", "tag": "probe", "step": "03",
+      "detail": "Exactly one call is let through to test the service. Other calls made meanwhile are refused until it finishes." }
+  ],
+  "transitions": [
+    { "id": "trip", "from": "closed", "to": "open", "label": "5 failures in a row", "variant": "security",
+      "detail": "A failure is a timeout, a dropped connection, HTTP 429 or a 5xx. A 4xx such as a bad key proves the service answered, so it does not count." },
+    { "id": "cooldown", "from": "open", "to": "halfOpen", "label": "cooldown over",
+      "detail": "Checked on the next call: once 30 seconds have passed since the circuit opened, that call becomes the test call." },
+    { "id": "recovered", "from": "halfOpen", "to": "closed", "label": "test call works", "variant": "emphasis" },
+    { "id": "stillDown", "from": "halfOpen", "to": "open", "label": "test call fails", "variant": "security",
+      "detail": "The circuit opens again and the 30-second cooldown starts over." }
+  ],
+  "cards": [
+    { "dot": "amber", "title": "Why not just retry?", "items": [
+      "Retries handle a blip inside one call",
+      "The breaker handles an outage across many calls",
+      "One call that fails after all its retries counts once"
+    ] },
+    { "dot": "rose", "title": "What the caller sees", "items": [
+      "Closed: the real answer or the real error",
+      "Open: CircuitOpenError at once, with seconds until the next try"
+    ] }
+  ]
+}

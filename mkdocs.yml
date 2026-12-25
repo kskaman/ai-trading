@@ -1,0 +1,39 @@
+site_name: Building a trading system, hands on
+site_description: A chapter-by-chapter, hands-on book about the system design of a trading system
+repo_url: https://github.com/kskaman/ai-trading
+docs_dir: book
+site_dir: site
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.footer
+    - search.highlight
+  palette:
+    - scheme: default
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - scheme: slate
+      toggle: { icon: material/weather-sunny, name: Light mode }
+
+nav:
+  - Introduction: index.md
+  - "3. Market data": 03-market-data/index.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+# Archify's run receipts live next to each diagram; they aren't pages.
+exclude_docs: |
+  **/diagrams/**/*.json
+  **/diagrams/**/review-*/
+
+# Chapters link to source files outside book/; those work on GitHub, not on the site.
+validation:
+  links:
+    not_found: info

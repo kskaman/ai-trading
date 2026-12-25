@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One live stream session, and what happens when it ends",
+    "locale": "en",
+    "output": "book/03-market-data/diagrams/stream-session/stream-session.html",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "backend",
+      "label": "AlpacaBarStream",
+      "sublabel": "our client"
+    },
+    {
+      "id": "alpaca",
+      "type": "external",
+      "label": "Alpaca stream",
+      "sublabel": "WebSocket server"
+    },
+    {
+      "id": "lake",
+      "type": "database",
+      "label": "Raw zone",
+      "sublabel": "Parquet files"
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 340,
+      "label": "Handshake"
+    },
+    {
+      "from": 350,
+      "to": 450,
+      "label": "Streaming"
+    },
+    {
+      "from": 460,
+      "to": 640,
+      "label": "When it ends"
+    }
+  ],
+  "messages": [
+    {
+      "id": "open",
+      "from": "client",
+      "to": "alpaca",
+      "y": 170,
+      "label": "open wss://.../v2/iex"
+    },
+    {
+      "id": "connected",
+      "from": "alpaca",
+      "to": "client",
+      "y": 200,
+      "label": "success: connected",
+      "variant": "return"
+    },
+    {
+      "id": "auth",
+      "from": "client",
+      "to": "alpaca",
+      "y": 235,
+      "label": "auth: key + secret",
+      "variant": "security"
+    },
+    {
+      "id": "authenticated",
+      "from": "alpaca",
+      "to": "client",
+      "y": 265,
+      "label": "success: authenticated",
+      "variant": "return"
+    },
+    {
+      "id": "subscribe",
+      "from": "client",
+      "to": "alpaca",
+      "y": 300,
+      "label": "subscribe bars: AAPL",
+      "variant": "emphasis"
+    },
+    {
+      "id": "subscription",
+      "from": "alpaca",
+      "to": "client",
+      "y": 330,
+      "label": "subscription",
+      "variant": "return",
+      "detail": "From here the session counts as healthy, so a later drop starts the reconnect pause at 1 second."
+    },
+    {
+      "id": "bar",
+      "from": "alpaca",
+      "to": "client",
+      "y": 370,
+      "label": "bar, after each minute",
+      "variant": "emphasis",
+      "note": "checked, then buffered"
+    },
+    {
+      "id": "save",
+      "from": "client",
+      "to": "lake",
+      "y": 425,
+      "label": "write buffer (once a minute)",
+      "variant": "dashed"
+    },
+    {
+      "id": "drop",
+      "from": "alpaca",
+      "to": "client",
+      "y": 480,
+      "label": "connection closes",
+      "note": "wait 1, 2, 4 ... 60 s",
+      "detail": "Reconnect after a pause that doubles each failed session: 1 s, 2 s, 4 s, up to 60 s."
+    },
+    {
+      "id": "reopen",
+      "from": "client",
+      "to": "alpaca",
+      "y": 545,
+      "label": "open again, same handshake"
+    },
+    {
+      "id": "fatal",
+      "from": "alpaca",
+      "to": "client",
+      "y": 585,
+      "label": "error 402: auth failed",
+      "variant": "security",
+      "note": "fatal: stop, no reconnect"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Errors that stop the stream",
+      "items": [
+        "400 bad request, 402 bad keys, 405 too many symbols, 409 no subscription",
+        "Reconnecting can't fix these, so run() rejects"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Errors worth a reconnect",
+      "items": [
+        "A dropped connection, 406 connection limit, 500 server error",
+        "8 failed sessions in a row and the client gives up"
+      ]
+    }
+  ]
+}
