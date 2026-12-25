@@ -21,13 +21,13 @@ Here is the whole flow. Each box is a piece of code you'll read in this chapter.
 
 When someone buys a share of Apple from someone else, that's a **trade**: a price, a size and a time. Apple shares trade millions of times a day. Most systems don't work with every trade. They group trades into **bars**, one per fixed slice of time, and describe each slice with five numbers:
 
-| Field | Meaning |
-|---|---|
-| open | price of the first trade in the slice |
-| high | highest trade price in the slice |
-| low | lowest trade price in the slice |
-| close | price of the last trade in the slice |
-| volume | how many shares changed hands |
+| Field  | Meaning                               |
+| ------ | ------------------------------------- |
+| open   | price of the first trade in the slice |
+| high   | highest trade price in the slice      |
+| low    | lowest trade price in the slice       |
+| close  | price of the last trade in the slice  |
+| volume | how many shares changed hands         |
 
 People call this **OHLCV**. Here is a real daily bar from the data you'll download, Apple on 24 December 2026:
 
@@ -37,7 +37,7 @@ open 343.575   high 345.83   low 342.6005   close 345.67   volume 12,941,256
 
 The slice length is the **interval**. This project supports `1m`, `5m`, `15m`, `1h` and `1d` (one minute to one day). Daily bars are enough for strategies that hold positions for days or weeks. Minute bars are for strategies that react within a day.
 
-Each bar also has a time, and you have to decide what that time means. Here it is always **when the bar opened, in UTC**. That rule sounds fussy until you meet Alpaca's daily bars, which are stamped `05:00 UTC`. That is midnight in New York, where the stock market lives (04:00 UTC in summer). The bar for 24 December covers the trading on 24 December, even though nobody trades at 05:00 UTC; the stamp marks the start of the New York day.
+Each bar also has a time, and you have to decide what that time means. Here it is always **when the bar opened, in UTC**. That rule sounds fussy until you meet Alpaca's daily bars, which are stamped `05:00 UTC`. That is midnight in New York, where the stock market lives (04:00 UTC in summer). The bar for 24 December covers the trading on 24 December, even though `05:00 UTC` might look like the 25th to someone in Asia.
 
 ### Where prices come from
 
@@ -50,10 +50,10 @@ Free and cheap sources are fine for learning. Paid sources add accuracy, deeper 
 
 A US stock trades on more than a dozen exchanges at once. The **SIP** (securities information processor) combines all of them into one feed, the consolidated tape. **IEX** is a single exchange. Alpaca offers both:
 
-| Feed | Covers | Free plan |
-|---|---|---|
+| Feed  | Covers            | Free plan                            |
+| ----- | ----------------- | ------------------------------------ |
 | `sip` | every US exchange | yes, once the data is 15 minutes old |
-| `iex` | IEX only | yes, in real time |
+| `iex` | IEX only          | yes, in real time                    |
 
 The difference is large. Here are the same five Apple days from both feeds:
 
@@ -66,7 +66,7 @@ day          SIP close   SIP volume    IEX close   IEX volume   IEX share
 2026-12-24   345.67       12,941,256   345.83        454,754    3.5%
 ```
 
-IEX sees between 1 and 4% of the shares traded, and its closing price is off by a few cents. Mixing the two feeds would make volume look like it collapsed overnight. So the code makes the feed part of the data's name: bars are stored as coming from `alpaca-sip` or `alpaca-iex`, never just "alpaca". Recording where each piece of data came from is called **lineage**.
+IEX sees about 2 to 4% of the shares traded, and its closing price is off by a few cents. Mixing the two feeds would make volume look like it collapsed overnight. So the code makes the feed part of the data's name: bars are stored as coming from `alpaca-sip` or `alpaca-iex`, never just "alpaca". Recording where each piece of data came from is called **lineage**. It will save you from mistakes like this one again and again.
 
 ### Splits change history
 
@@ -82,8 +82,8 @@ In the raw prices, Apple "falls" 74% in one day. Any strategy reading them would
 
 Two consequences are worth knowing now:
 
-- An adjusted history can change after you download it. If a company splits next month, every older price gets divided again. Prices you stored before the split are then on the old scale, and the day of the split looks like a crash. The outlier check in section 3.8 flags a move like that, and fetching again with `--start` rewrites the history.
-- Dividends are not adjusted here. When a company pays a dividend, its price drops by about the dividend amount, and a pure price return understates what a shareholder earned. That matters for long-term returns, and this project doesn't handle it yet.
+- An adjusted history can change after you download it. If a company splits next month, every older price gets divided again. Prices you stored before the split are then on the old scale. Section 3.8 shows how the quality check catches that.
+- Dividends are not adjusted here. When a company pays a dividend, its price drops by about the dividend amount, and a pure price return understates what a shareholder earned. That matters for long-term returns. We note it and move on.
 
 ## 3.2 The shape of the system
 
@@ -147,9 +147,9 @@ A trading system has many knobs: API keys, which data feed to use, where files g
 const EnvSchema = z.object({
   ALPACA_API_KEY: z.string().optional(),
   ALPACA_API_SECRET: z.string().optional(),
-  ALPACA_FEED: z.enum(['iex', 'sip']).default('sip'),
-  CRYPTO_EXCHANGE: z.string().min(1).default('coinbase'),
-  LAKE_DIR: z.string().min(1).default('data/lake'),
+  ALPACA_FEED: z.enum(["iex", "sip"]).default("sip"),
+  CRYPTO_EXCHANGE: z.string().min(1).default("coinbase"),
+  LAKE_DIR: z.string().min(1).default("data/lake"),
 });
 ```
 
@@ -183,14 +183,28 @@ The keys travel in headers, never in the URL. URLs end up in logs and browser hi
 
 ### Many requests: pagination
 
-One response holds at most 10,000 bars. Six years of minute bars is well over half a million. So the API hands back a page of bars plus a `next_page_token`, and you send the same request again with that token until no token comes back. This is **pagination**, and nearly every data API works this way. From [alpaca-rest.ts](../../services/src/market-data/alpaca-rest.ts):
+One response holds at most 10,000 bars. Six years of minute bars is over a million. So the API hands back a page of bars plus a `next_page_token`, and you send the same request again with that token until no token comes back. This is **pagination**, and nearly every data API works this way. From [alpaca-rest.ts](../../services/src/market-data/alpaca-rest.ts):
 
 ```ts
 do {
   // ...build the URL, adding page_token if we have one...
-  const page = AlpacaPage.parse(await this.breaker.call(() => withRetry(() => this.get(url), this.options.retry)));
+  const page = AlpacaPage.parse(
+    await this.breaker.call(() =>
+      withRetry(() => this.get(url), this.options.retry),
+    ),
+  );
   for (const b of page.bars ?? []) {
-    bars.push({ source: this.source, symbol, interval, ts: new Date(b.t), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+    bars.push({
+      source: this.source,
+      symbol,
+      interval,
+      ts: new Date(b.t),
+      open: b.o,
+      high: b.h,
+      low: b.l,
+      close: b.c,
+      volume: b.v,
+    });
   }
   pageToken = page.next_page_token ?? undefined;
 } while (pageToken);
@@ -200,14 +214,14 @@ do {
 
 ### The 15-minute rule, and clocks that disagree
 
-A free account may read SIP data only once it's 15 minutes old. So the client asks for data up to "now minus 15 minutes". During testing, that worked for Apple and then failed for Microsoft seconds later:
+A free account may read SIP data only once it's 15 minutes old. So the client asks for data up to "now minus 15 minutes". During testing, that worked for Apple and then failed for Microsoft two seconds later:
 
 ```text
 AAPL 1d: 1755 bars, 2020-01-02 to 2026-12-24 -> data\lake\raw\alpaca-sip\1d\AAPL
 MSFT 1d: FAILED, Alpaca 403: {"message":"subscription does not permit querying recent SIP data"}
 ```
 
-Logging the request showed it ended at `05:45:40`, exactly 15 minutes before our computer's clock, right on the line. Alpaca checks the rule against its own clock, and two computers' clocks are never quite equal, so a request at the boundary passes or fails by chance. The fix is a margin: the client now stops 20 minutes back. Whenever a limit depends on time, leave room for clock drift.
+Logging the request showed it ended at `05:45:40`, when Alpaca's clock read about `06:00:40`: exactly 15 minutes, right on the line. Alpaca checks the rule against its own clock, and two computers' clocks are never quite equal, so a request at the boundary passes or fails by chance. The fix is a margin: the client now stops 20 minutes back. Whenever a limit depends on time, leave room for clock drift.
 
 Notice also that the error was not retried. A 403 means "you're not allowed", and asking again won't change that. Section 3.5 is about telling those errors apart.
 
@@ -231,7 +245,7 @@ BTC/USD 1h: 1301 bars, 2026-11-01 to 2026-12-25 (1 unfinished skipped) -> data\l
 
 [ccxt-candles.ts](../../services/src/market-data/ccxt-candles.ts) does the same job for crypto. ccxt calls bars "candles", and each exchange returns a few hundred per request, so the code pages forward by time: ask for candles since T, then ask again from just after the last candle received, until it reaches the end date.
 
-Exchanges differ in how much history they keep. Kraken was the first default here, and every request for hourly candles returned exactly 720 of them, the most recent 30 days, no matter how far back the start date was. The code didn't complain, so you'd have about three weeks less data than you asked for and no idea why. Two changes came out of that. The default became Coinbase, which pages back through history properly. And the fetch command now says when the data starts later than you asked:
+Exchanges differ in how much history they keep. Kraken was the first default here, and every request for hourly candles returned exactly 720 of them, the most recent 30 days, no matter how far back the start date was. The code didn't complain, so you'd have three weeks less data than you asked for and no idea why. Two changes came out of that. The default became Coinbase, which pages back through history properly. And the fetch command now says when the data starts later than you asked:
 
 ```text
 NOPE 1d: 227 bars, 2022-09-29 to 2023-08-24 (nothing before 2022-09-29) -> data\lake\raw\alpaca-sip\1d\NOPE
@@ -245,11 +259,16 @@ The fetch command doesn't care whether it's talking to Alpaca or Coinbase. Both 
 ```ts
 export interface BarSource {
   readonly source: string;
-  fetchBars(symbol: string, interval: Interval, start: Date, end: Date): Promise<Bar[]>;
+  fetchBars(
+    symbol: string,
+    interval: Interval,
+    start: Date,
+    end: Date,
+  ): Promise<Bar[]>;
 }
 ```
 
-Each class also receives what it depends on, such as the `fetch` function or the ccxt exchange object, through its constructor, with a sensible default. That's **dependency injection**, and its main payoff is testing. The tests in [alpaca-rest.test.ts](../../services/test/market-data/alpaca-rest.test.ts) pass in a fake `fetch` that returns two pages, and check that the client follows the page token, sends keys as headers and gives up at once on a 403. No network is involved, so the tests run in milliseconds and don't fail when your Wi-Fi does.
+Each class also receives what it depends on, such as the `fetch` function or the ccxt exchange object, through its constructor, with a sensible default. That's **dependency injection**, and its main payoff is testing. The tests in [alpaca-rest.test.ts](../../services/test/market-data/alpaca-rest.test.ts) pass in a fake `fetch` that returns two pages, and check that the client follows the page token, sends keys as headers and gives up at once on a 403. No network is involved, so the tests run in milliseconds and never flake.
 
 > **Try it.** Download six years of daily bars for three stocks, then crypto:
 >
@@ -263,17 +282,17 @@ Each class also receives what it depends on, such as the `fetch` function or the
 
 ## 3.5 When the network fails
 
-Networks fail all the time: Wi-Fi drops, a server restarts, you send too many requests and get told to slow down. A data program that gives up on the first error is fragile, and one that retries forever keeps hitting a server that's already struggling. So the code has to tell errors apart.
+Networks fail all the time: Wi-Fi drops, a server restarts, you send too many requests and get told to slow down. A data program that crashes on the first error is useless, and one that retries forever is worse. The skill is telling errors apart.
 
 ### Passing errors and permanent ones
 
-| What happened | Example | Will retrying help? |
-|---|---|---|
-| Timeout, dropped connection | `fetch failed` | Probably, in a moment |
-| HTTP 429 "too many requests" | rate limit hit | Yes, after waiting |
-| HTTP 5xx | server error, outage | Maybe; the server may recover |
-| HTTP 401/403 | bad key, not allowed | No, never |
-| HTTP 404/422 | unknown symbol, bad request | No, never |
+| What happened                | Example                     | Will retrying help?           |
+| ---------------------------- | --------------------------- | ----------------------------- |
+| Timeout, dropped connection  | `fetch failed`              | Probably, in a moment         |
+| HTTP 429 "too many requests" | rate limit hit              | Yes, after waiting            |
+| HTTP 5xx                     | server error, outage        | Maybe; the server may recover |
+| HTTP 401/403                 | bad key, not allowed        | No, never                     |
+| HTTP 404/422                 | unknown symbol, bad request | No, never                     |
 
 [retry.ts](../../services/src/shared/retry.ts) encodes the table:
 
@@ -329,15 +348,15 @@ Every message is JSON. The server's first message is `[{"T":"success","msg":"con
 
 A connection that stays open for hours will close at some point. The client's job is to notice and reconnect, with the same backoff idea as before: wait 1 second, then 2, then 4, up to 60. A session that got as far as subscribing counts as healthy, so after it drops the wait starts again at 1 second. After 8 failed sessions in a row the client gives up and reports an error.
 
-Some errors can't be fixed by reconnecting. Reconnecting in a loop would only send the same refused request again and again:
+Some errors can't be fixed by reconnecting, and retrying them would only get you banned for hammering the server:
 
-| Code | Meaning | What the client does |
-|---|---|---|
-| 402 | bad key or secret | stop with an error |
-| 405 | too many symbols for your plan | stop with an error |
-| 409 | your plan doesn't include this feed | stop with an error |
-| 406 | connection limit (the free plan allows one connection at a time) | reconnect after a pause |
-| 500 | server error | reconnect after a pause |
+| Code | Meaning                                     | What the client does    |
+| ---- | ------------------------------------------- | ----------------------- |
+| 402  | bad key or secret                           | stop with an error      |
+| 405  | too many symbols for your plan              | stop with an error      |
+| 409  | your plan doesn't include this feed         | stop with an error      |
+| 406  | connection limit (the free plan allows one) | reconnect after a pause |
+| 500  | server error                                | reconnect after a pause |
 
 ### One bad message must not kill the stream
 
@@ -386,7 +405,7 @@ Splitting data into folders by the things you filter on is called **partitioning
 
 ### Writing twice is safe
 
-Say a download fails halfway and you run it again, or two downloads overlap by a few days because you gave an earlier `--start`. You want one copy of each bar. An operation you can repeat without changing the result is **idempotent**, and it makes failures easy: when in doubt, run it again.
+Say a download fails halfway, or you run it twice, or the stream and a backfill both deliver the 10:31 bar. You want one copy of each bar. An operation you can repeat without changing the result is **idempotent**, and it makes failures easy: when in doubt, run it again.
 
 [lake-writer.ts](../../services/src/market-data/lake-writer.ts) gets this by rebuilding the year file from the old rows plus the new ones, keeping one row per timestamp, the most recently written:
 
@@ -398,7 +417,7 @@ COPY (
 ) TO '…/2024.parquet.tmp' (FORMAT parquet, COMPRESSION zstd)
 ```
 
-Then it renames `2024.parquet.tmp` to `2024.parquet`. On the same disk, a rename happens in one step. A reader opening the file sees the old version or the new one, never half of each. Writing to a temporary file and renaming is the standard way to make a file update **atomic**. One Windows caveat: the rename fails if another program has the file open at that moment. The fetch then reports an error for that symbol and the old file stays as it was.
+Then it renames `2024.parquet.tmp` to `2024.parquet`. On the same disk, a rename happens in one step. A reader opening the file sees the old version or the new one, never half of each. Writing to a temporary file and renaming is the standard way to make a file update **atomic**.
 
 Rebuilding a whole year to add one bar sounds wasteful, and at a million rows a year it would be. For daily and hourly bars it takes milliseconds. A bigger system would append small files and merge them later; that's a reasonable exercise once you need it.
 
@@ -407,27 +426,19 @@ Rebuilding a whole year to add one bar sounds wasteful, and at a million rows a 
 The files are ordinary Parquet, so any tool can read them. From the `research` folder:
 
 ```bash
-uv run python -c "import duckdb; print(duckdb.sql(\"SELECT symbol, count(*) AS bars, min(ts) AS first, max(ts) AS last FROM read_parquet('../data/lake/raw/alpaca-sip/1d/*/*.parquet') GROUP BY symbol ORDER BY symbol\").df())"
-```
-
-```text
-  symbol  bars               first                last
-0   AAPL  1755 2020-01-02 05:00:00 2026-12-24 05:00:00
-1   MSFT  1755 2020-01-02 05:00:00 2026-12-24 05:00:00
-2   NOPE   227 2022-09-29 04:00:00 2023-08-24 04:00:00
-3    SPY  1755 2020-01-02 05:00:00 2026-12-24 05:00:00
+uv run python -c "import duckdb; print(duckdb.sql(\"SELECT symbol, count(*) bars, min(ts), max(ts) FROM read_parquet('../data/lake/raw/alpaca-sip/1d/*/*.parquet') GROUP BY symbol\"))"
 ```
 
 ## 3.8 Cleaning: refuse, flag or find
 
 Real market data has errors. The question for each kind is what to do about it.
 
-| Kind | Example | What we do | Where |
-|---|---|---|---|
+| Kind       | Example                             | What we do                           | Where                       |
+| ---------- | ----------------------------------- | ------------------------------------ | --------------------------- |
 | Impossible | high below low, negative price, NaN | refuse it; it never reaches the lake | `services/`, before writing |
-| Unfinished | today's daily bar at 11 a.m. | skip it until it closes | `services/`, before writing |
-| Suspicious | a 30% jump in one bar | keep it, add a flag | `research/` |
-| Missing | no bar on a trading day | list it | `research/` |
+| Unfinished | today's daily bar at 11 a.m.        | skip it until it closes              | `services/`, before writing |
+| Suspicious | a 30% jump in one bar               | keep it, add a flag                  | `research/`                 |
+| Missing    | no bar on a trading day             | list it                              | `research/`                 |
 
 The line between refusing and flagging is deliberate. An impossible bar can't be true, so storing it helps nobody. A suspicious bar might be true. Markets do crash, and deleting real crashes would make a strategy look safer than it is. So suspicious bars are kept, marked, and left for a person or a later step to decide.
 
@@ -436,11 +447,14 @@ The line between refusing and flagging is deliberate. An impossible bar can't be
 [bar.ts](../../services/src/market-data/bar.ts) checks every bar before it's stored:
 
 ```ts
-if (![...prices, bar.volume].every(Number.isFinite)) return 'a value is not a finite number';
-if (prices.some((p) => p <= 0)) return 'a price is zero or negative';
-if (bar.volume < 0) return 'volume is negative';
-if (bar.high < Math.max(bar.open, bar.close, bar.low)) return 'high is below another price';
-if (bar.low > Math.min(bar.open, bar.close, bar.high)) return 'low is above another price';
+if (![...prices, bar.volume].every(Number.isFinite))
+  return "a value is not a finite number";
+if (prices.some((p) => p <= 0)) return "a price is zero or negative";
+if (bar.volume < 0) return "volume is negative";
+if (bar.high < Math.max(bar.open, bar.close, bar.low))
+  return "high is below another price";
+if (bar.low > Math.min(bar.open, bar.close, bar.high))
+  return "low is above another price";
 ```
 
 The first line catches an easy-to-miss case. `Infinity` is larger than every number, so a bar with every price at `Infinity` passes all the "is high at least…" checks. Only an explicit finite check refuses it.
@@ -449,9 +463,9 @@ The first line catches an easy-to-miss case. `Infinity` is larger than every num
 
 An **outlier** is a bar whose price move is far bigger than the symbol's usual moves. The usual way to measure "far bigger" is a **z-score**: how many standard deviations the move is from the average move. A z-score of 8 means eight times the usual spread.
 
-[quality.py](../../research/src/research/market_data/quality.py) makes two choices where the obvious version goes wrong.
+[quality.py](../../research/src/research/market_data/quality.py) makes two choices that the obvious version gets wrong.
 
-First, the yardstick for bar *t* is built from the 50 bars *before* it. If bar *t* were included, a huge move would inflate the very spread it's compared with and partly hide itself.
+First, the yardstick for bar _t_ is built from the 50 bars _before_ it. If bar _t_ were included, a huge move would inflate the very spread it's compared with and partly hide itself.
 
 Second, it uses the **median** and the **median absolute deviation** (MAD) instead of the mean and standard deviation. Here is why, using a test series that moves about 1% an hour, with a bad price that spikes 50% at bar 100 and another that spikes 30% at bar 110:
 
@@ -460,7 +474,7 @@ Second, it uses the **median** and the **median absolute deviation** (MAD) inste
 mean / std z-score         40.3               -6.9                    3.1
 ```
 
-The first spike is obvious. But it then sits inside the yardstick for the next 50 bars and makes the standard deviation huge, so the second bad price scores 3.1 and slips through. One error hides the next. A median barely moves when one value is extreme, so with median and MAD, bars 100, 101 and 110 are all flagged (and 111, where the second spike falls back). The test `test_one_bad_print_does_not_hide_the_next` keeps it that way.
+The first spike is obvious. But it then sits inside the yardstick for the next 50 bars and makes the standard deviation huge, so the second bad price scores 3.1 and slips through. One error hides the next. A median barely moves when one value is extreme, so with median and MAD all three bars are flagged. The test `test_one_bad_print_does_not_hide_the_next` keeps it that way.
 
 ```python
 previous = log_return.shift(1).rolling(window, min_periods=20)
@@ -484,7 +498,7 @@ SPY 1d: 1755 bars 2020-01-02 to 2026-12-24 | 0 missing, 3 outliers, 0 stale
   Each outlier is real news, a split, or a bad price: look it up.
 ```
 
-All three are real. The first two are the COVID crash of March 2020. The third is 9 April 2025, when the US paused most of the tariffs it had announced a week earlier and the market jumped. A cleaning step that deleted outliers would have erased the biggest days in the data.
+All three are real. The first two are the COVID crash of March 2020. The third is 9 April 2025, when the US paused most of the tariffs it had announced a week earlier and the market jumped. A cleaning step that deleted outliers would have erased the most important days in the data.
 
 The detector has limits too, and fifteen-minute Apple bars show one:
 
@@ -495,11 +509,11 @@ AAPL 15m: 1529 bars 2026-12-01 to 2026-12-24 | 0 missing, 18 outliers, 0 stale
   outlier: 2026-12-03 09:30 New York, close 345.72 (-1.1%)
 ```
 
-These moves are tiny. They're flagged because of *when* they happen: 09:30 is the market open and 04:00 is the start of pre-market trading. Both follow hours of thin, quiet trading, and the detector compares each bar with the bars just before it. A move that's ordinary at the open looks extreme next to the quiet night before. The fix would be to compare each bar with the same time of day on earlier days. It's left as an exercise because daily data, which Chapter 4 uses, doesn't have this problem.
+These moves are tiny. They're flagged because of _when_ they happen: 09:30 is the market open and 04:00 is the start of pre-market trading. Both follow hours of thin, quiet trading, and the detector compares each bar with the bars just before it. A move that's ordinary at the open looks extreme next to the quiet night before. The fix would be to compare each bar with the same time of day on earlier days. It's left as an exercise because daily data, which Chapter 4 uses, doesn't have this problem.
 
 ### Stale bars
 
-A bar with zero volume means nothing traded. Its price is just the last price repeated, and it tells you nothing about what a buyer would have paid. These get `is_stale`. Alpaca rarely sends such bars for stocks (it skips minutes with no trades), but some crypto exchanges can send them for hours with no trades.
+A bar with zero volume means nothing traded. Its price is just the last price repeated, and it tells you nothing about what a buyer would have paid. These get `is_stale`. Alpaca rarely sends such bars for stocks (it skips minutes with no trades), but crypto exchanges do send them for quiet coins.
 
 ### Missing bars need a calendar
 
@@ -526,9 +540,9 @@ The tempting fix for a missing bar is to copy the previous bar into the hole, wh
 
 ### Survivorship bias: the data you can't see
 
-`NOPE` returned 227 bars, from September 2022 to August 2023, and then nothing: the symbol stops appearing. Companies get delisted, go bankrupt or merge, and when they do, they drop out of "the list of stocks" most people download.
+`NOPE` returned 227 bars, from September 2022 to August 2023, and then nothing: the symbol stopped trading. Companies get delisted, go bankrupt or merge, and when they do, they drop out of "the list of stocks" most people download.
 
-If you test a strategy on today's 500 largest companies over the last ten years, you've quietly picked the winners in advance. The companies that collapsed and left the index aren't in your list. The results look better than anyone could have achieved at the time. This is **survivorship bias**. The fix is **point-in-time** data: on each past date, use the list of companies that existed on that date. Free sources don't provide it, so treat any backtest in this book as optimistic, and remember why.
+If you test a strategy on today's 500 largest companies over the last ten years, you've quietly picked the winners in advance. The companies that collapsed and left the index aren't in your list. Results look better than any real investor could have done. This is **survivorship bias**. The fix is **point-in-time** data: on each past date, use the list of companies that existed on that date. Free sources don't provide it, so treat any backtest in this book as optimistic, and remember why.
 
 ## 3.9 Features: what a model can learn from
 
@@ -536,15 +550,15 @@ If you test a strategy on today's 500 largest companies over the last ten years,
 
 A model can't do much with "the close was 345.67". That number says nothing on its own. It learns from numbers that compare things: how much the price moved this week, whether it's above its recent average, whether today's volume is unusual. Those numbers are **features**. [features.py](../../research/src/research/market_data/features.py) builds these:
 
-| Feature | Meaning | Example reading |
-|---|---|---|
-| `return_1`, `return_5`, `return_20` | price change over the last 1, 5, 20 bars | `0.0095` = up 0.95% |
-| `volatility_20` | how jumpy returns were over 20 bars, scaled to a year | `0.21` = about 21% a year |
-| `price_vs_sma_50` | distance from the 50-bar average price | `-0.01` = 1% below |
-| `rsi_14` | share of recent movement that was upward, 0 to 100 | above 70 is often called "overbought" |
-| `volume_ratio_20` | volume compared with the 20-bar average | `0.30` = a very quiet day |
-| `range_pct` | (high − low) / close | how wide the bar was |
-| `close_position` | where the close sits in the bar, 0 = low, 1 = high | `0.9` = closed near the high |
+| Feature                             | Meaning                                               | Example reading                       |
+| ----------------------------------- | ----------------------------------------------------- | ------------------------------------- |
+| `return_1`, `return_5`, `return_20` | price change over the last 1, 5, 20 bars              | `0.0095` = up 0.95%                   |
+| `volatility_20`                     | how jumpy returns were over 20 bars, scaled to a year | `0.21` = about 21% a year             |
+| `price_vs_sma_50`                   | distance from the 50-bar average price                | `-0.01` = 1% below                    |
+| `rsi_14`                            | share of recent movement that was upward, 0 to 100    | above 70 is often called "overbought" |
+| `volume_ratio_20`                   | volume compared with the 20-bar average               | `0.30` = a very quiet day             |
+| `range_pct`                         | (high − low) / close                                  | how wide the bar was                  |
+| `close_position`                    | where the close sits in the bar, 0 = low, 1 = high    | `0.9` = closed near the high          |
 
 Here are the last three rows for Apple. The last row is 24 December, a half trading day, and its volume ratio of 0.30 shows it:
 
@@ -555,13 +569,13 @@ Here are the last three rows for Apple. The last row is 24 December, a half trad
 2026-12-24 05:00:00+00:00  345.67    0.0095         0.2104  53.0499          -0.0001           0.2990                   NaN
 ```
 
-### Look-ahead bias
+### Look-ahead bias, the most expensive bug in trading
 
 Suppose a feature for Monday accidentally uses Tuesday's price. In a backtest, the strategy "knows" tomorrow, trades on it, and looks wonderful. Live, tomorrow isn't available, and the strategy loses money. This is **look-ahead bias**. It's easy to cause: one rolling window that's centered instead of trailing, or one `shift(-1)` in the wrong place, and nothing crashes.
 
-The rule in this project is: **row *t* may use bars up to and including bar *t*, and nothing after.** Row *t* is what you know when bar *t* closes, which is when you'd decide what to do.
+The rule in this project is: **row _t_ may use bars up to and including bar _t_, and nothing after.** Row _t_ is what you know when bar _t_ closes, which is when you'd decide what to do.
 
-[test_features.py](../../research/tests/test_features.py) checks the rule directly. It builds features, then multiplies every price after day 200 by three and builds them again. If any feature on day 200 or earlier changes, something looked ahead:
+A rule is only as good as its test. [test_features.py](../../research/tests/test_features.py) checks this one directly. It builds features, then multiplies every price after day 200 by three and builds them again. If any feature on day 200 or earlier changes, something looked ahead:
 
 ```python
 def test_features_never_look_ahead():
@@ -583,7 +597,7 @@ To train a model you also need the answer it should predict: what happened next.
 
 ### How many bars make a year
 
-`volatility_20` is scaled to a year so you can compare a daily figure with an hourly one. Scaling needs the number of bars in a year: 252 trading days for stocks and 365 for crypto, which never closes. Intraday stocks are harder. Regular trading is 6.5 hours, but the SIP data has bars almost around the clock, Sunday evening to Friday, because it includes pre-market, after-hours and overnight trading. Fifteen-minute Apple bars come to about 85 a day, not 26. So for intraday stocks, `periods_per_year()` counts the bars per day in the data itself instead of assuming.
+`volatility_20` is scaled to a year so you can compare a daily figure with an hourly one. Scaling needs the number of bars in a year: 252 trading days for stocks and 365 for crypto, which never closes. Intraday stocks are harder. Regular trading is 6.5 hours, but the SIP data has bars almost around the clock, Sunday evening to Friday, because it includes pre-market, after-hours and overnight trading. Fifteen-minute Apple bars average about 90 a day, not 26. So for intraday stocks, `periods_per_year()` counts the bars per day in the data itself instead of assuming.
 
 ### The feature table
 
@@ -613,13 +627,13 @@ Run step 1 again any day to add the newest bars, then step 2 to rebuild the feat
 
 ## 3.11 Where this differs from the book
 
-*Intelligent Markets* covers the same ground in Chapter 3. Its listings are a good map, but several have problems worth knowing before you copy them:
+_Intelligent Markets_ covers the same ground in Chapter 3. Its listings are a good map, but several have problems worth knowing before you copy them:
 
-- **The paper-trading setting is ignored by default.** `self.paper = paper or os.environ.get('ALPACA_PAPER', 'true').lower() == 'true'`: with the default `paper=True`, `ALPACA_PAPER` is never read, so setting it to `false` does nothing. Going live takes both `paper=False` in code and `ALPACA_PAPER=false`, two switches for one decision. Here, each setting is read in one place, and Chapter 3 doesn't trade at all.
+- **The paper-trading switch can't turn off.** `self.paper = paper or os.environ.get('ALPACA_PAPER', 'true').lower() == 'true'`: with the default `paper=True` the environment variable is never read, and with `paper=False` the variable's default `'true'` wins. Here, settings are parsed once, and Chapter 3 doesn't trade at all.
 - **The retry loop retries everything and trips its own breaker.** It catches every exception, including a bad key, and counts every attempt as a breaker failure, so one call with three retries is most of the way to opening the circuit. In half-open, it lets every waiting call through. Here, only passing errors are retried, a call counts once, and half-open allows one test call.
 - **The outlier check measures a bar against itself.** Its rolling mean and standard deviation include the current bar, and it uses the mean and standard deviation, so one spike hides the next (section 3.8).
 - **The staleness check never fires.** It flags volume below `median × min_volume_threshold`, and the default threshold is `0.0`.
-- **The gap filler invents weekends.** With its default daily frequency, `forward_fill_gaps` resamples stock data to every calendar day and forward-fills up to five bars, which creates Saturday and Sunday bars with copied prices. Its own text says not to fill gaps silently.
+- **The gap filler invents weekends.** `forward_fill_gaps` resamples daily stock data to every calendar day and forward-fills up to five bars, which creates Saturday and Sunday bars with copied prices. Its own text says not to fill gaps silently.
 - **Targets sit next to features.** The book's feature engineer puts forward returns in the same table as the features with similar names, one accidental column selection away from look-ahead bias.
 - **The design is bigger than it needs to be.** The book adds a dependency injection container and a "curated" table that nothing writes to. This project passes dependencies through constructors and adds layers only when a chapter needs them.
 
@@ -634,35 +648,35 @@ Run step 1 again any day to add the newest bars, then step 2 to rebuild the feat
 
 ## Glossary
 
-| Term | Meaning |
-|---|---|
-| Bar / candle | One time slice of trading, described by open, high, low, close and volume |
-| OHLCV | Open, high, low, close, volume |
-| Interval | The length of a bar's slice: 1 minute, 1 day, and so on |
-| SIP | The combined feed of every US stock exchange |
-| IEX | A single US stock exchange, and Alpaca's free real-time feed |
-| Split | One share becoming several; adjusted prices divide earlier prices to match |
-| REST API | Ask-and-answer HTTP interface |
-| Pagination | Fetching a large result one page at a time with a token |
-| WebSocket | A connection that stays open so the server can push messages |
-| Exponential backoff | Waiting twice as long after each failure before retrying |
-| Jitter | Random extra wait so clients don't retry in lockstep |
-| Circuit breaker | A guard that stops calling a failing service for a while |
+| Term                 | Meaning                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| Bar / candle         | One time slice of trading, described by open, high, low, close and volume                       |
+| OHLCV                | Open, high, low, close, volume                                                                  |
+| Interval             | The length of a bar's slice: 1 minute, 1 day, and so on                                         |
+| SIP                  | The combined feed of every US stock exchange                                                    |
+| IEX                  | A single US stock exchange, and Alpaca's free real-time feed                                    |
+| Split                | One share becoming several; adjusted prices divide earlier prices to match                      |
+| REST API             | Ask-and-answer HTTP interface                                                                   |
+| Pagination           | Fetching a large result one page at a time with a token                                         |
+| WebSocket            | A connection that stays open so the server can push messages                                    |
+| Exponential backoff  | Waiting twice as long after each failure before retrying                                        |
+| Jitter               | Random extra wait so clients don't retry in lockstep                                            |
+| Circuit breaker      | A guard that stops calling a failing service for a while                                        |
 | Dependency injection | Handing a component what it needs (a clock, a fetch function) instead of letting it create them |
-| Data lake | A folder of data files with agreed names and formats |
-| Raw zone | The part of the lake that holds data as received, after basic checks |
-| Partitioning | Splitting data into folders by the fields you filter on |
-| Parquet | A compressed, column-by-column file format for tables |
-| DuckDB | A SQL database that runs inside your program and reads Parquet |
-| Idempotent | Safe to repeat: doing it twice gives the same result as once |
-| Atomic write | A file update that readers see entirely or not at all |
-| Lineage | A record of where each piece of data came from |
-| Outlier | A move far larger than the symbol's recent moves |
-| MAD | Median absolute deviation, a spread measure that one extreme value barely moves |
-| Forward-fill | Copying the last known value into a gap |
-| Survivorship bias | Testing only on things that survived, which flatters the results |
-| Point-in-time data | Data as it was known on each past date |
-| Feature | A number derived from data that a model can learn from |
-| Target | The future value a model is trained to predict |
-| Look-ahead bias | Accidentally using future information in a feature or decision |
-| Volatility | How much returns jump around, usually scaled to a year |
+| Data lake            | A folder of data files with agreed names and formats                                            |
+| Raw zone             | The part of the lake that holds data as received, after basic checks                            |
+| Partitioning         | Splitting data into folders by the fields you filter on                                         |
+| Parquet              | A compressed, column-by-column file format for tables                                           |
+| DuckDB               | A SQL database that runs inside your program and reads Parquet                                  |
+| Idempotent           | Safe to repeat: doing it twice gives the same result as once                                    |
+| Atomic write         | A file update that readers see entirely or not at all                                           |
+| Lineage              | A record of where each piece of data came from                                                  |
+| Outlier              | A move far larger than the symbol's recent moves                                                |
+| MAD                  | Median absolute deviation, a spread measure that one extreme value barely moves                 |
+| Forward-fill         | Copying the last known value into a gap                                                         |
+| Survivorship bias    | Testing only on things that survived, which flatters the results                                |
+| Point-in-time data   | Data as it was known on each past date                                                          |
+| Feature              | A number derived from data that a model can learn from                                          |
+| Target               | The future value a model is trained to predict                                                  |
+| Look-ahead bias      | Accidentally using future information in a feature or decision                                  |
+| Volatility           | How much returns jump around, usually scaled to a year                                          |
